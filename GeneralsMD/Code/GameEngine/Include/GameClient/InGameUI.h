@@ -233,7 +233,7 @@ public:
 	void drawName(Int x, Int y, Color color, Color dropColor);
 	void drawTime(Int x, Int y, Color color, Color dropColor);
 	Real getHeight() const;
-	/// the strings setText fills, for a layout that places them itself (the Red Alert style rows)
+	/// the strings setText fills, for a layout that places them itself
 	DisplayString *getNameString() const { return m_nameDisplayString; }
 	DisplayString *getTimeString() const { return m_timeDisplayString; }
 
@@ -667,6 +667,7 @@ public:  // ********************************************************************
 	virtual void placeBuildAvailable( const ThingTemplate *build, Drawable *buildDrawable );				///< built thing being placed
 	virtual const ThingTemplate *getPendingPlaceType( void );					///< get item we're trying to place
 	virtual const Drawable *getPendingPlaceDrawable( void ) const;		///< the ghost riding the cursor, NULL when not placing
+	Bool isPlacementLegal( void ) const { return m_placementLegal; }	///< the last verdict on the spot under the ghost
 	virtual const ObjectID getPendingPlaceSourceObjectID( void );			///< get producing object
 	virtual Bool getPreventLeftClickDeselectionInAlternateMouseModeForOneClick() const { return m_preventLeftClickDeselectionInAlternateMouseModeForOneClick; }
 	virtual void setPreventLeftClickDeselectionInAlternateMouseModeForOneClick( Bool set ) { m_preventLeftClickDeselectionInAlternateMouseModeForOneClick = set; }
@@ -1195,6 +1196,8 @@ public:  // ********************************************************************
 	/// A production cell takes the camera to its building, or with `cancel` takes the newest of its
 	/// items off that building's queue; one of your own superweapons takes the camera to it
 	Bool handleHudCellClick( const ICoord2D *mouse, Bool cancel );
+	/// the superweapon cells the last pass drew (the phone's clocks under the keel), 0 for none
+	Int superweaponCellsShown( void ) const { return m_superweaponCells; }
 	/// Click on the GG surrender countdown Cancel button or the Match Paused Resume button
 	Bool handleOverlayClick( const ICoord2D *mouse );
 	/// Escape cancels an active GG surrender countdown
@@ -1237,9 +1240,6 @@ public:  // ********************************************************************
 
   // mouse over information	
 	virtual DrawableID getMousedOverDrawableID( void ) const;	///< Get drawble ID of drawable under cursor
-	/// the Red Alert style layout is on and `pixel` is on its steel (sidebar, strip or card), where the
-	/// world under it is not to be picked; always FALSE under Classic
-	Bool isOverSidebarHud( const ICoord2D &pixel ) const;
 	
 	/// Set the ingame flag as to if we have the Quit menu up or not
 	virtual void setQuitMenuVisible( Bool t ) { m_isQuitMenuVisible = t; }
@@ -1378,6 +1378,7 @@ public:  // ********************************************************************
 	Object *selectNextIdleUnit( KindOfMaskType mustBeSet, KindOfMaskType mustBeClear );	///< the same cycle for fighting units of those kinds standing with no order; what it selected, or NULL
 	Int selectAllIdleUnits( KindOfMaskType mustBeSet, KindOfMaskType mustBeClear );	///< every one that cycle visits at once, the camera left alone; how many
 	static Bool isIdleCombatUnit( const Object *obj );	///< the local player's fighting unit standing with no order
+	static Int idleWorkerCount( void );	///< the local player's dozers and workers the worker key would pick: the twin thumbs' IDLE badge
 	/// the kinds a MSG_META_SELECT_NEXT_IDLE_* key cycles over: vehicles are ground vehicles only
 	static void idleUnitKinds( GameMessage::Type t, KindOfMaskType *mustBeSet, KindOfMaskType *mustBeClear );
 	void updateIdleUnitButtons( void );	///< the idle infantry, vehicle, aircraft and worker buttons lit while one of their kind stands idle

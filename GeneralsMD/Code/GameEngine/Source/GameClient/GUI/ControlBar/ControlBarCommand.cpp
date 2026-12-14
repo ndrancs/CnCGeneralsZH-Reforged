@@ -71,7 +71,8 @@
 #include "GameClient/GameText.h"
 #include "GameClient/Display.h"
 
-extern void SidebarCard_setQueueProgress( Real progress );	// ControlBarSidebarLayout.cpp
+extern void SelectionCard_setQueueProgress( Real progress );	// ControlBarLayout.cpp
+extern void SelectionCard_setQueueMore( Int more );				// ControlBarLayout.cpp
 
 #ifdef _INTERNAL
 // for occasional debugging...
@@ -530,11 +531,6 @@ void ControlBar::populateCommand( Object *obj )
 	{
 		const CommandButton *button = commandSet->getCommandButton( i );
 		slot[ i ] = ( m_commandWindows[ i ] && button && !BitTest( button->getOptions(), SCRIPT_ONLY ) ) ? button : NULL;
-		// the sidebar is the build list: a factory's units and a builder's structures stay off the strip
-		// (its builder chips pick the dozer); the builder's other orders, repair, disarm and the rest, stay
-		if( slot[ i ] != NULL && m_sidebarLayout
-				&& ( slot[ i ]->getCommandType() == GUI_COMMAND_UNIT_BUILD || slot[ i ]->getCommandType() == GUI_COMMAND_DOZER_CONSTRUCT ) )
-			slot[ i ] = NULL;
 	}
 
 	// a builder standing in for an empty selection offers its buildings, not its orders: nobody
@@ -897,7 +893,10 @@ UnsignedInt getQueueCap( const ProductionUpdateInterface *pu )
 
 //-------------------------------------------------------------------------------------------------
 /** The build queue, EA's: the first MAX_BUILD_QUEUE_BUTTONS entries of the producer's queue
-	* on the queue buttons, each a cancel of its own entry. */
+	* on the queue buttons, each a cancel of its own entry.  The phone's tray shows fewer cells than
+	* that: past them its last cell stands for the queue's tail, the last entry's cameo with "+N" on its
+	* badge for the N entries no cell shows, and a tap takes the last entry back, so every entry can be
+	* seen and refunded with no paging (PHONE-HUD-PLAN.md, PC package 8a). */
 //-------------------------------------------------------------------------------------------------
 void ControlBar::populateBuildQueue( Object *producer )
 {
@@ -907,11 +906,23 @@ void ControlBar::populateBuildQueue( Object *producer )
 	resetBuildQueueButtons();
 
 	ProductionUpdateInterface *pu = producer->getProductionUpdateInterface();
+	Int cells = MAX_BUILD_QUEUE_BUTTONS;
+	if( hasSelectionCard() )
+	{
+		HudLayoutRects hud;
+		getHudLayoutRects( &hud );
+		cells = MIN( cells, hud.trayCellCount );
+	}
+	const Int count = pu->getProductionCount();
+	const Int tailCell = cells > 0 && count > cells ? cells - 1 : -1;
 	Int windowIndex = 0;
 	for( const ProductionEntry *production = pu->firstProduction();
 			 production && windowIndex < MAX_BUILD_QUEUE_BUTTONS;
 			 production = pu->nextProduction( production ), windowIndex++ )
 	{
+		if( windowIndex == tailCell )
+			while( pu->nextProduction( production ) )
+				production = pu->nextProduction( production );
 		GameWindow *control = m_queueData[ windowIndex ].control;
 		control->winEnable( TRUE );
 		control->winSetStatus( WIN_STATUS_USE_OVERLAY_STATES );
@@ -930,7 +941,12 @@ void ControlBar::populateBuildQueue( Object *producer )
 			m_queueData[ windowIndex ].upgradeToResearch = production->getProductionUpgrade();
 			GadgetButtonSetEnabledImage( control, production->getProductionUpgrade()->getButtonImage() );
 		}
+		// after setControlCommand, which wipes a recycled button's badge; the phone's tray wears its side's
+		// count badge instead, drawn by the card
+		if( windowIndex == tailCell && !isPhoneLayout() )
+			GadgetButtonSetCount( control, -( count - cells ) );	// "+N", the entries no cell shows
 	}
+	SelectionCard_setQueueMore( tailCell >= 0 ? count - cells : 0 );
 
 	m_displayedQueueCount = pu->getProductionCount();
 
@@ -945,9 +961,9 @@ void ControlBar::updateBuildQueue( Object *obj, ProductionUpdateInterface *pu )
 	GameWindow *queue = m_contextParent[ CP_BUILD_QUEUE ];
 	Bool busy = pu && pu->firstProduction() != NULL;
 
-	// the sidebar's tray holds one thing: a production building's queue, while it has one, before its
+	// the phone card's tray holds one thing: a production building's queue, while it has one, before its
 	// upgrades (hidden each pass, as the portrait shows them again); a unit's upgrades before its queue
-	if( busy && m_sidebarLayout )
+	if( busy && hasSelectionCard() )
 	{
 		const Bool building = obj != NULL && obj->isKindOf( KINDOF_STRUCTURE );
 		for( Int i = 0; i < MAX_RIGHT_HUD_UPGRADE_CAMEOS; i++ )
@@ -966,7 +982,7 @@ void ControlBar::updateBuildQueue( Object *obj, ProductionUpdateInterface *pu )
 	{
 		if( queue->winIsHidden() == FALSE )
 		{
-			// the portrait back, and under the sidebar the building's upgrades back in the tray
+			// the portrait back, and on the phone's card the building's upgrades back in the tray
 			queue->winHide( TRUE );
 			setPortraitByObject( obj );
 		}
@@ -974,9 +990,9 @@ void ControlBar::updateBuildQueue( Object *obj, ProductionUpdateInterface *pu )
 	}
 
 	// the portrait is put back by anything that re-evaluates the selection, so it is taken off
-	// every frame the queue stands in its place, as EA did.  The sidebar's queue stands in the card's
-	// row under the portrait, which stays
-	if( !m_sidebarLayout )
+	// every frame the queue stands in its place, as EA did.  On the phone the queue stands in the card's
+	// tray beside the portrait, which stays
+	if( !hasSelectionCard() )
 		setPortraitByObject( NULL );
 	if( queue->winIsHidden() )
 	{
@@ -986,10 +1002,10 @@ void ControlBar::updateBuildQueue( Object *obj, ProductionUpdateInterface *pu )
 	else if( pu->getProductionCount() != m_displayedQueueCount )
 		populateBuildQueue( obj );
 
-	// the sidebar's tray tile shows the head's progress as a bar at its foot (drawn by the card), the
+	// the phone card's tray tile shows the head's progress as a bar at its foot (drawn by the card), the
 	// Classic queue its scheme's clock
-	if( m_sidebarLayout )
-		SidebarCard_setQueueProgress( pu->firstProduction()->getPercentComplete() / 100.0f );
+	if( hasSelectionCard() )
+		SelectionCard_setQueueProgress( pu->firstProduction()->getPercentComplete() / 100.0f );
 	else
 		GadgetButtonDrawInverseClock( m_queueData[ 0 ].control, pu->firstProduction()->getPercentComplete(), m_buildUpClockColor,
 																	ControlBar_productionSecondsLeft( pu->firstProduction(), obj->getControllingPlayer() ) );
@@ -2145,9 +2161,8 @@ void ControlBar::updateCommandTabButtons( void )
 	const Bool seated = m_controlBarSchemeManager != NULL && m_controlBarSchemeManager->getCommandTabSeats( seatTab, &seatPlate );
 	IRegion2D grid;
 	const Bool haveGrid = getCommandGridRect( &grid );
-	// the sidebar has its own tabs (ControlBarSidebar.h): these hide and close under it, and the
-	// Classic layout has none (drawPainting leaves their socket off the bar too)
-	const Bool shown = playing && !m_sidebarLayout && hudLayoutHasCommandTabs( TheGlobalData->m_hudLayout ) && m_contextParent[ CP_MASTER ] != NULL && !m_contextParent[ CP_MASTER ]->winIsHidden()
+	// the Classic and Key Grid layouts have no tabs (drawPainting leaves their socket off the bar too)
+	const Bool shown = playing && hudLayoutHasCommandTabs( TheGlobalData->m_hudLayout ) && m_contextParent[ CP_MASTER ] != NULL && !m_contextParent[ CP_MASTER ]->winIsHidden()
 		&& !TheInGameUI->isQuitMenuVisible() && ( seated || ( haveGrid && grid.lo.y < (Int)TheDisplay->getHeight() ) );
 
 	GameWindow *parent = m_commandTabParent;
@@ -2886,10 +2901,9 @@ void ControlBar::updateSignalKeys( void )
 {
 	IRegion2D seat[ SIGNAL_KEYS ], plate;
 	const Bool seated = m_controlBarSchemeManager != NULL && m_controlBarSchemeManager->getSignalSeats( seat, &plate );
-	// the seats are painted on the Classic bar's radar plate, which the sidebar does not have; the
-	// Classic layout (HUD_LAYOUT_RETAIL) leaves them off, plate and all.  The keys' own hotkeys still
-	// signal
-	const Bool shown = seated && !m_sidebarLayout && TheGlobalData->m_hudLayout != HUD_LAYOUT_RETAIL && TheGameLogic->isInGame() && !TheGameLogic->isInShellGame()
+	// the seats are painted on the Reforged bar's radar plate; the Classic layout (HUD_LAYOUT_RETAIL)
+	// leaves them off, plate and all.  The keys' own hotkeys still signal
+	const Bool shown = seated && TheGlobalData->m_hudLayout != HUD_LAYOUT_RETAIL && TheGameLogic->isInGame() && !TheGameLogic->isInShellGame()
 		&& m_contextParent[ CP_MASTER ] != NULL && !m_contextParent[ CP_MASTER ]->winIsHidden()
 		&& !TheInGameUI->isQuitMenuVisible();
 

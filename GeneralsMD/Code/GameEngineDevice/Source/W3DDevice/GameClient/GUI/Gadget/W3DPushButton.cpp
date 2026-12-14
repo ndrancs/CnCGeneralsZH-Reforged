@@ -56,12 +56,13 @@
 #include "GameClient/GameWindowGlobal.h"
 #include "GameClient/GameWindowManager.h"
 #include "GameClient/GadgetPushButton.h"
-#include "GameClient/ControlBarSidebar.h"	// Sidebar_keyFont, Sidebar_drawKeyBadge: the sidebar layout's key badge
 #include "GameClient/Display.h"
 #include "GameClient/DisplayStringManager.h"
 #include "GameClient/InGameUI.h"		// HudReadout_draw, the plate every corner marking stands on
 #include "Common/GlobalData.h"
 #include "Common/OptionsCatalog.h"		// HUD_LAYOUT_RETAIL: Classic's buttons carry no seconds
+#include "Common/Player.h"
+#include "GameClient/ControlBar.h"		// isPhoneLayout: no key letters on a phone
 #include "Lib/Clock.h"
 #include "W3DDevice/GameClient/W3DGameWindow.h"
 #include "W3DDevice/GameClient/W3DDisplay.h"
@@ -166,8 +167,8 @@ static Bool isReadyCount( const UnicodeString &text )
 // drawReadyCountBadge ========================================================
 /** How many of a power's superweapons are ready, gold on the readout's dark plate in the button's
 	* top left corner: Arial bold at READY_COUNT_DESIGN_POINTS times the bar's scale, whatever font
-	* the button's window carries (the sidebar's code-made cells carry none and drew it in a serif),
-	* and a point smaller until it is no taller and no wider than three fifths of the button, so the
+	* the button's window carries (a code-made cell carries none and would draw it in a serif), and a
+	* point smaller until it is no taller and no wider than three fifths of the button, so the
 	* picture still shows round it at every size the powers draw at. */
 //=============================================================================
 static void drawReadyCountBadge( GameWindow *window, const UnicodeString &text, Color color )
@@ -252,15 +253,9 @@ static void drawButtonText( GameWindow *window, WinInstanceData *instData )
 			drawReadyCountBadge( window, text->getText(), keyColor );
 			return;
 		}
-		// the Red Alert style layout's one badge, the size and place its tabs wear
-		GameFont *sidebarFont = Sidebar_keyFont();
-		if( sidebarFont != NULL )
-		{
-			IRegion2D cell = { { origin.x, origin.y }, { origin.x + size.x, origin.y + size.y } };
-			Sidebar_drawKeyBadge( badgeString( text->getText(), sidebarFont ), cell, 2.0f, keyColor );
-			return;
-		}
-		drawClassicKeyBadge( window, text->getText(), keyColor );
+		// a touch screen has no keyboard: its cameos carry no key letter, on either touch layout
+		if( !TheGlobalData->m_touchControls )
+			drawClassicKeyBadge( window, text->getText(), keyColor );
 		return;
 	}
 
@@ -321,12 +316,16 @@ static DisplayString *badgeString( const UnicodeString &text, GameFont *font )
 
 // drawCountBadge =============================================================
 /** Draw a small number badge in the button's bottom right corner (queued unit
-	* counts, selection sizes).  One shared DisplayString serves every button. */
+	* counts, selection sizes; below 0 "+N", the phone tray's hidden queue entries).  One shared
+	* DisplayString serves every button. */
 //=============================================================================
 static void drawCountBadge( GameWindow *window, Int count )
 {
 	UnicodeString text;
-	text.format( u"%d", count );
+	if( count < 0 )
+		text.format( u"+%d", -count );
+	else
+		text.format( u"%d", count );
 	drawBadge( window, text, COUNT_BADGE_DESIGN_POINTS, HUD_READOUT_BOTTOM_RIGHT, GameMakeColor( 255, 255, 255, 255 ) );
 
 }  // end drawCountBadge
@@ -591,6 +590,8 @@ void W3DGadgetPushButtonDraw( GameWindow *window, WinInstanceData *instData )
 	}
 	
 	PushButtonData *pData = (PushButtonData *)window->winGetUserData();
+	// the phone's bar draws this button's clock its own way (a ring, a pip): no wipe, badge or seconds here
+	const Bool phoneClock = ControlBar_phoneOwnsClock( window );
 	if( pData )
 	{
 		if( pData->overlayImage )
@@ -599,7 +600,7 @@ void W3DGadgetPushButtonDraw( GameWindow *window, WinInstanceData *instData )
 			TheDisplay->drawImage( pData->overlayImage, origin.x, origin.y, origin.x + size.x, origin.y + size.y );
 		}
 
-		if( pData->drawClock )
+		if( pData->drawClock && !phoneClock )
 		{
 			if( pData->drawClock == NORMAL_CLOCK )
 			{
@@ -617,10 +618,10 @@ void W3DGadgetPushButtonDraw( GameWindow *window, WinInstanceData *instData )
 			TheDisplay->drawOpenRect(origin.x -1, origin.y - 1, size.x + 2, size.y + 2,1 , pData->colorBorder);
 		}
 
-		if( pData->drawCount > 0 )
+		if( pData->drawCount != 0 && !phoneClock )
 			drawCountBadge( window, pData->drawCount );
 
-		if( pData->drawClock != NO_CLOCK && pData->clockSeconds > 0 )
+		if( pData->drawClock != NO_CLOCK && pData->clockSeconds > 0 && !phoneClock )
 			drawClockSeconds( window, pData->clockSeconds );
 
 		if( pData->drawRepeat )
@@ -741,7 +742,8 @@ void W3DGadgetPushButtonImageDrawOne( GameWindow *window,
 			if( !BitTest( window->winGetStatus(), WIN_STATUS_ENABLED )
 					|| BitTest( window->winGetStatus(), WIN_STATUS_DRAW_DISABLED ) )
 			{
-				if( !BitTest( window->winGetStatus(), WIN_STATUS_NOT_READY ) )
+				// a power charging on the phone's tray draws grey too: the bar brings the share charged back in colour
+				if( !BitTest( window->winGetStatus(), WIN_STATUS_NOT_READY ) || ControlBar_phoneOwnsClock( window ) )
 				{
 					//The button is disabled -- but if the button isn't "ready", we don't want to do this because
 					//we want to show the button in color with just the clock overlay.
@@ -772,6 +774,7 @@ void W3DGadgetPushButtonImageDrawOne( GameWindow *window,
 		TheDisplay->drawVideoBuffer( instData->m_videoBuffer, start.x, start.y, start.x + size.x, start.y + size.y );
 	}
 	PushButtonData *pData = (PushButtonData *)window->winGetUserData();
+	const Bool phoneClock = ControlBar_phoneOwnsClock( window );
 
 	if( pData )
 	{
@@ -780,8 +783,8 @@ void W3DGadgetPushButtonImageDrawOne( GameWindow *window,
 			//Render the overlay image now.
 			TheDisplay->drawImage( pData->overlayImage, start.x, start.y, start.x + size.x, start.y + size.y );
 		}
-		
-		if( pData->drawClock )
+
+		if( pData->drawClock && !phoneClock )
 		{
 			if( pData->drawClock == NORMAL_CLOCK )
 			{
@@ -801,10 +804,10 @@ void W3DGadgetPushButtonImageDrawOne( GameWindow *window,
 
 		}
 
-		if( pData->drawCount > 0 )
+		if( pData->drawCount != 0 && !phoneClock )
 			drawCountBadge( window, pData->drawCount );
 
-		if( pData->drawClock != NO_CLOCK && pData->clockSeconds > 0 )
+		if( pData->drawClock != NO_CLOCK && pData->clockSeconds > 0 && !phoneClock )
 			drawClockSeconds( window, pData->clockSeconds );
 
 		if( pData->drawRepeat )
@@ -1043,6 +1046,7 @@ void W3DGadgetPushButtonImageDrawThree(GameWindow *window, WinInstanceData *inst
 		TheDisplay->drawVideoBuffer( instData->m_videoBuffer, start.x, start.y, start.x + size.x, start.y + size.y );
 	}
 	PushButtonData *pData = (PushButtonData *)window->winGetUserData();
+	const Bool phoneClock = ControlBar_phoneOwnsClock( window );
 
 	if( pData )
 	{
@@ -1052,7 +1056,7 @@ void W3DGadgetPushButtonImageDrawThree(GameWindow *window, WinInstanceData *inst
 			TheDisplay->drawImage( pData->overlayImage, origin.x, origin.y, origin.x + size.x, origin.y + size.y );
 		}
 
-		if( pData->drawClock )
+		if( pData->drawClock && !phoneClock )
 		{
 			if( pData->drawClock == NORMAL_CLOCK )
 			{
@@ -1070,10 +1074,10 @@ void W3DGadgetPushButtonImageDrawThree(GameWindow *window, WinInstanceData *inst
 			TheDisplay->drawOpenRect(start.x - 1, start.y - 1, size.x + 2, size.y + 2, 1, pData->colorBorder);
 		}
 
-		if( pData->drawCount > 0 )
+		if( pData->drawCount != 0 && !phoneClock )
 			drawCountBadge( window, pData->drawCount );
 
-		if( pData->drawClock != NO_CLOCK && pData->clockSeconds > 0 )
+		if( pData->drawClock != NO_CLOCK && pData->clockSeconds > 0 && !phoneClock )
 			drawClockSeconds( window, pData->clockSeconds );
 
 		if( pData->drawRepeat )

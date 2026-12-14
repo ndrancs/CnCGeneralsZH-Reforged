@@ -158,6 +158,8 @@ static void set_m_hudLayout( Int value )
 	TheWritableGlobalData->m_hudLayout = value;
 	TheWritableGlobalData->m_hotkeyScheme = hotkeySchemeFor( value, TheGlobalData->m_gridKeys );
 }
+static Int get_m_groupProduction( void ) { return TheGlobalData->m_groupProduction ? 1 : 0; }
+static void set_m_groupProduction( Int value ) { TheWritableGlobalData->m_groupProduction = value != 0; }
 static Int get_m_gridKeys( void ) { return TheGlobalData->m_gridKeys ? 1 : 0; }
 static void set_m_gridKeys( Int value )
 {
@@ -242,6 +244,9 @@ Int frameRateLimitForLevel( Int level )
 // the Smoke box's order, entry to level: Off, Original, Thick, Very Thick
 static const Int TheSmokeEntries[ SMOKE_LEVEL_COUNT ] = { SMOKE_LEVEL_OFF, 0, 1, 2 };
 
+// the HudLayout box's order, entry to layout: Reforged, Classic, Key Grid; 1 is no layout any more
+static const Int TheHudLayoutEntries[] = { HUD_LAYOUT_CLASSIC, HUD_LAYOUT_RETAIL, HUD_LAYOUT_GRID };
+
 /// the rows whose box lists their levels in an order of its own, or NULL
 static const Int *optionEntryOrder( const OptionDef& def, Int *count )
 {
@@ -259,6 +264,11 @@ static const Int *optionEntryOrder( const OptionDef& def, Int *count )
 	{
 		*count = SMOKE_LEVEL_COUNT;
 		return TheSmokeEntries;
+	}
+	if( strcmp( def.iniKey, "HudLayout" ) == 0 )
+	{
+		*count = (Int)( sizeof( TheHudLayoutEntries ) / sizeof( TheHudLayoutEntries[ 0 ] ) );
+		return TheHudLayoutEntries;
 	}
 	return NULL;
 }
@@ -783,13 +793,13 @@ const OptionDef TheOptionCatalog[] =
 		OPTION_ENUM, APPLY_LIVE, 0, HEALTH_BAR_COLORS_COUNT - 1,
 		get_m_healthBarColors, set_m_healthBarColors },
 
-	// Where the in-game interface sits: 0 Classic, the bar along the bottom, 1 the Red Alert style
-	// sidebar down the right with a command strip under the world (docs/plans/HUD-SIDEBAR-LAYOUT.md),
-	// 2 the same bar with the fork's pieces left off (HUD_LAYOUT_RETAIL, shown as Classic; 0 is shown
-	// as Reforged), 3 the Reforged bar with its commands as a keyboard (HUD_LAYOUT_GRID, Key Grid).
+	// Where the in-game interface sits: 0 Classic, the bar along the bottom, shown as Reforged; 1 was
+	// the Red Alert style sidebar and reads as 0 since 2026-12-12 (clampOptionValue); 2 the same bar
+	// with the fork's pieces left off (HUD_LAYOUT_RETAIL, shown as Classic), 3 the Reforged bar with its
+	// commands as a keyboard (HUD_LAYOUT_GRID, Key Grid).  The box lists 0, 2 and 3 (optionEntryOrder).
 	// Read as the bar is laid out, so Accept builds the shell and the bar again, in a match too.
 	// Every menu is fitted; MenuLayout, HudScale and the old InterfaceStyle are gone for good.  The
-	// layout brings its keys too, Classic's, Red Alert's or Key Grid's (set_m_hudLayout); HotkeyScheme
+	// layout brings its keys too, Classic's or Key Grid's (set_m_hudLayout); HotkeyScheme
 	// was a row of its own until 2026-11-16, and a line left from then is a key nothing reads.
 	{ "HudLayout",								OPT_WND( "ComboBoxHudLayout" ), "GUI:HudLayout",
 		OPTION_ENUM, APPLY_SHELL_REBUILD, 0, HUD_LAYOUT_COUNT - 1,
@@ -804,6 +814,13 @@ const OptionDef TheOptionCatalog[] =
 	{ "GridKeys",									OPT_WND( "CheckGridKeys" ), "GUI:GridKeys",
 		OPTION_BOOL, APPLY_LIVE, 0, 1,
 		get_m_gridKeys, set_m_gridKeys },
+
+	// Building into a squad (the owner's, 2026-12-12: off by default): the group panel's build tray for
+	// a squad picked by its number, Key Grid's squad deck and the phone's TEAM builds.  Off, a number
+	// key only selects and every unit comes out into no squad (GroupPanel_queueUnit).  Client only.
+	{ "GroupProduction",					OPT_WND( "CheckGroupProduction" ), "GUI:GroupProduction",
+		OPTION_BOOL, APPLY_LIVE, 0, 1,
+		get_m_groupProduction, set_m_groupProduction },
 
 	// How wide the interface may spread, for either layout: the whole screen, or a centred 21:9 or
 	// 16:9 area on a screen wider than that, the world still drawn edge to edge (HudAreaForScreen).
@@ -1303,6 +1320,9 @@ Int clampOptionValue( const OptionDef& def, Int value )
 	if( value >= FRAME_RATE_LIMIT_30 && !( TheGlobalData && TheGlobalData->m_touchControls )
 		&& strcmp( def.iniKey, "FrameRateLimit" ) == 0 )
 		return FRAME_RATE_LIMIT_60;
+	// 1 was the Red Alert style sidebar, gone on 2026-12-12: its player opens on the Reforged bar
+	if( value == HUD_LAYOUT_REMOVED_SIDEBAR && strcmp( def.iniKey, "HudLayout" ) == 0 )
+		return HUD_LAYOUT_CLASSIC;
 	return value;
 }
 
